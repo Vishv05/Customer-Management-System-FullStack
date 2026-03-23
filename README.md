@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # 🏢 Customer Management System
 
 A full-stack web application for managing customers and complaints with authentication, CRUD operations, and a modern dashboard interface.
@@ -1310,3 +1311,7 @@ For questions or issues:
 ---
 
 **Happy Coding! 🚀**
+=======
+# Customer-Management-System-FullStack
+Developed a full-stack Customer Management System to handle customer records, manage interactions, and provide a structured interface for efficient data management.
+>>>>>>> 0ae162f3cc4b18697e22f43cd1742d96f3b61484
