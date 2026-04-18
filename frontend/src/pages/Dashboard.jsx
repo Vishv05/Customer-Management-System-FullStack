@@ -26,6 +26,8 @@ const Dashboard = () => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
+  const [selectedNotification, setSelectedNotification] = useState(null);
+  const [showNotificationDetailsModal, setShowNotificationDetailsModal] = useState(false);
 
   useEffect(() => {
     fetchUserData();
@@ -33,6 +35,7 @@ const Dashboard = () => {
     
     // Poll for new notifications every 30 seconds
     const interval = setInterval(() => {
+      fetchNotifications();
       fetchUnreadCount();
     }, 30000);
     
@@ -95,9 +98,47 @@ const Dashboard = () => {
           )
         );
         setUnreadCount(prev => Math.max(0, prev - 1));
+        return true;
       }
+      return false;
     } catch (err) {
       console.error('Error marking notification as read:', err);
+      return false;
+    }
+  };
+
+  const handleNotificationClick = async (notification) => {
+    let resolvedNotification = notification;
+
+    if (!notification.isRead) {
+      const marked = await handleMarkAsRead(notification._id);
+      if (marked) {
+        resolvedNotification = {
+          ...notification,
+          isRead: true,
+          readAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    setSelectedNotification(resolvedNotification);
+    setShowNotificationDetailsModal(true);
+  };
+
+  const getNotificationIcon = (type) => {
+    switch (type) {
+      case 'complaint_created':
+        return '✏️';
+      case 'complaint_assigned':
+        return '👤';
+      case 'complaint_updated':
+        return '🔄';
+      case 'complaint_status_changed':
+        return '✅';
+      case 'complaint_resolved':
+        return '🎉';
+      default:
+        return '📢';
     }
   };
 
@@ -112,6 +153,15 @@ const Dashboard = () => {
       }
     } catch (err) {
       console.error('Error marking all as read:', err);
+    }
+  };
+
+  const handleToggleNotificationPanel = () => {
+    const nextState = !showNotificationPanel;
+    setShowNotificationPanel(nextState);
+
+    if (nextState) {
+      fetchNotifications();
     }
   };
 
@@ -201,7 +251,7 @@ const Dashboard = () => {
 
           {/* Notification Bell */}
         <div
-          onClick={() => setShowNotificationPanel(!showNotificationPanel)}
+          onClick={handleToggleNotificationPanel}
           style={{
             cursor: 'pointer',
             fontSize: '1.5rem',
@@ -329,25 +379,21 @@ const Dashboard = () => {
               notifications.map((notification) => (
                 <div
                   key={notification._id}
-                  onClick={() => !notification.isRead && handleMarkAsRead(notification._id)}
+                  onClick={() => handleNotificationClick(notification)}
                   style={{
                     padding: '1rem',
                     marginBottom: '0.5rem',
                     borderRadius: '8px',
                     background: notification.isRead ? '#f9f9f9' : '#e3f2fd',
                     border: `2px solid ${notification.isRead ? '#e0e0e0' : '#2196f3'}`,
-                    cursor: notification.isRead ? 'default' : 'pointer',
+                    cursor: 'pointer',
                     transition: 'all 0.2s ease',
                   }}
                   onMouseEnter={(e) => {
-                    if (!notification.isRead) {
-                      e.currentTarget.style.background = '#bbdefb';
-                    }
+                    e.currentTarget.style.background = notification.isRead ? '#f1f5f9' : '#bbdefb';
                   }}
                   onMouseLeave={(e) => {
-                    if (!notification.isRead) {
-                      e.currentTarget.style.background = '#e3f2fd';
-                    }
+                    e.currentTarget.style.background = notification.isRead ? '#f9f9f9' : '#e3f2fd';
                   }}
                 >
                   <div style={{
@@ -361,12 +407,7 @@ const Dashboard = () => {
                       color: notification.isRead ? '#666' : '#1976d2',
                       fontSize: '0.95rem',
                     }}>
-                      {notification.type === 'complaint_created' && '✏️'}
-                      {notification.type === 'complaint_assigned' && '👤'}
-                      {notification.type === 'complaint_updated' && '🔄'}
-                      {notification.type === 'complaint_status_changed' && '✅'}
-                      {notification.type === 'complaint_resolved' && '🎉'}
-                      {' '}
+                      {getNotificationIcon(notification.type)}{' '}
                       {notification.title}
                     </div>
                     {!notification.isRead && (
@@ -399,6 +440,105 @@ const Dashboard = () => {
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {showNotificationDetailsModal && selectedNotification && (
+        <div
+          onClick={() => setShowNotificationDetailsModal(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            zIndex: 1100,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '560px',
+              background: 'white',
+              borderRadius: '12px',
+              boxShadow: '0 22px 48px rgba(0,0,0,0.25)',
+              border: '1px solid #e2e8f0',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{
+              padding: '1rem 1.2rem',
+              background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+              color: 'white',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}>
+              <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>Notification Details</div>
+              <button
+                onClick={() => setShowNotificationDetailsModal(false)}
+                style={{
+                  border: 'none',
+                  background: 'rgba(255, 255, 255, 0.25)',
+                  color: 'white',
+                  borderRadius: '6px',
+                  padding: '0.35rem 0.65rem',
+                  cursor: 'pointer',
+                  fontWeight: 700,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1rem 1.2rem 1.2rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.6rem' }}>
+                <span>{getNotificationIcon(selectedNotification.type)}</span>
+                <div style={{ fontWeight: 700, color: '#1e293b', fontSize: '1rem' }}>{selectedNotification.title}</div>
+                <span style={{
+                  marginLeft: 'auto',
+                  borderRadius: '999px',
+                  padding: '0.2rem 0.55rem',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  background: selectedNotification.isRead ? '#e8f5e9' : '#e3f2fd',
+                  color: selectedNotification.isRead ? '#1b5e20' : '#0d47a1',
+                }}>
+                  {selectedNotification.isRead ? 'Read' : 'Unread'}
+                </span>
+              </div>
+
+              <div style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '8px',
+                padding: '0.8rem 0.9rem',
+                color: '#334155',
+                lineHeight: 1.5,
+                marginBottom: '0.9rem',
+              }}>
+                {selectedNotification.message}
+              </div>
+
+              <div style={{ display: 'grid', gap: '0.45rem', fontSize: '0.86rem', color: '#475569' }}>
+                <div><strong style={{ color: '#1f2937' }}>Type:</strong> {selectedNotification.type}</div>
+                <div><strong style={{ color: '#1f2937' }}>Created:</strong> {new Date(selectedNotification.createdAt).toLocaleString()}</div>
+                {selectedNotification.readAt && (
+                  <div><strong style={{ color: '#1f2937' }}>Read At:</strong> {new Date(selectedNotification.readAt).toLocaleString()}</div>
+                )}
+                <div>
+                  <strong style={{ color: '#1f2937' }}>Complaint Status:</strong>{' '}
+                  {selectedNotification.relatedComplaintId?.status || 'Status not available'}
+                </div>
+                {selectedNotification.relatedComplaintId?.title && (
+                  <div><strong style={{ color: '#1f2937' }}>Complaint Title:</strong> {selectedNotification.relatedComplaintId.title}</div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

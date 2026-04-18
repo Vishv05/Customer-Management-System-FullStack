@@ -89,6 +89,7 @@ exports.getComplaintStats = async (req, res) => {
       open: await Complaint.countDocuments({ status: 'Open', isDeleted: false }),
       inProgress: await Complaint.countDocuments({ status: 'In Progress', isDeleted: false }),
       resolved: await Complaint.countDocuments({ status: 'Resolved', isDeleted: false }),
+      rejected: await Complaint.countDocuments({ status: 'Rejected', isDeleted: false }),
       closed: await Complaint.countDocuments({ status: 'Closed', isDeleted: false }),
       critical: await Complaint.countDocuments({ priority: 'Critical', isDeleted: false }),
     };
@@ -213,10 +214,12 @@ exports.updateComplaint = async (req, res) => {
     const newStatus = req.body.status;
     const statusChanged = newStatus && oldStatus !== newStatus;
 
-    // If status is being changed to Resolved or Closed, set resolvedAt
-    if ((req.body.status === 'Resolved' || req.body.status === 'Closed') && 
-        complaint.status !== 'Resolved' && complaint.status !== 'Closed') {
+    // If status changes to a terminal state, set resolvedAt. Re-opening clears it.
+    if (['Resolved', 'Rejected', 'Closed'].includes(req.body.status) &&
+        !['Resolved', 'Rejected', 'Closed'].includes(complaint.status)) {
       req.body.resolvedAt = new Date();
+    } else if (['Open', 'In Progress'].includes(req.body.status)) {
+      req.body.resolvedAt = null;
     }
 
     complaint = await Complaint.findByIdAndUpdate(

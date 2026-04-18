@@ -29,9 +29,11 @@ const generateToken = (userId) => {
 exports.register = async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
+    const normalizedName = String(name || '').trim();
+    const normalizedEmail = String(email || '').trim().toLowerCase();
 
     // Validation: Check if all fields are provided
-    if (!name || !email || !password) {
+    if (!normalizedName || !normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
         message: 'Please provide all required fields'
@@ -39,7 +41,7 @@ exports.register = async (req, res) => {
     }
 
     // Check if user already exists
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({
         success: false,
@@ -60,8 +62,8 @@ exports.register = async (req, res) => {
 
     // Create new user (password will be hashed by pre-save middleware)
     const user = await User.create({
-      name,
-      email,
+      name: normalizedName,
+      email: normalizedEmail,
       password,
       role: normalizedRole
     });
@@ -86,6 +88,22 @@ exports.register = async (req, res) => {
     });
   } catch (error) {
     console.error('Registration Error:', error);
+
+    if (error?.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: 'User with this email already exists'
+      });
+    }
+
+    if (error?.name === 'ValidationError') {
+      const firstError = Object.values(error.errors || {})[0];
+      return res.status(400).json({
+        success: false,
+        message: firstError?.message || 'Invalid registration details'
+      });
+    }
+
     res.status(500).json({
       success: false,
       message: 'Error registering user',
@@ -116,6 +134,7 @@ exports.getAdminSummary = async (req, res) => {
         open: await Complaint.countDocuments({ status: 'Open', isDeleted: false }),
         inProgress: await Complaint.countDocuments({ status: 'In Progress', isDeleted: false }),
         resolved: await Complaint.countDocuments({ status: 'Resolved', isDeleted: false }),
+        rejected: await Complaint.countDocuments({ status: 'Rejected', isDeleted: false }),
         closed: await Complaint.countDocuments({ status: 'Closed', isDeleted: false }),
         critical: await Complaint.countDocuments({ priority: 'Critical', isDeleted: false })
       }))(),

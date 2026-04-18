@@ -43,6 +43,11 @@ const AdminDashboard = () => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
+  const [selectedNotification, setSelectedNotification] = useState(null);
+  const [showNotificationDetailsModal, setShowNotificationDetailsModal] = useState(false);
+  const [selectedNotificationStatus, setSelectedNotificationStatus] = useState('');
+  const [updatingNotificationStatus, setUpdatingNotificationStatus] = useState(false);
+  const [notificationStatusFeedback, setNotificationStatusFeedback] = useState('');
   
   // Admin Notes
   const [adminNotes, setAdminNotes] = useState('');
@@ -130,9 +135,95 @@ const AdminDashboard = () => {
           )
         );
         setUnreadCount((prev) => Math.max(0, prev - 1));
+        return true;
       }
+      return false;
     } catch (err) {
       console.error('Error marking admin notification as read:', err);
+      return false;
+    }
+  };
+
+  const handleNotificationClick = async (notification) => {
+    let resolvedNotification = notification;
+
+    if (!notification.isRead) {
+      const marked = await handleMarkAsRead(notification._id);
+      if (marked) {
+        resolvedNotification = {
+          ...notification,
+          isRead: true,
+          readAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    setSelectedNotification(resolvedNotification);
+    setSelectedNotificationStatus(notification.relatedComplaintId?.status || '');
+    setNotificationStatusFeedback('');
+    setShowNotificationDetailsModal(true);
+  };
+
+  const handleNotificationStatusUpdate = async () => {
+    const relatedComplaintId = selectedNotification?.relatedComplaintId?._id || selectedNotification?.relatedComplaintId;
+
+    if (!relatedComplaintId || !selectedNotificationStatus) return;
+
+    try {
+      setUpdatingNotificationStatus(true);
+      setNotificationStatusFeedback('');
+
+      const response = await updateComplaint(relatedComplaintId, { status: selectedNotificationStatus });
+
+      if (response?.success) {
+        const updatedStatus = response?.data?.status || selectedNotificationStatus;
+        const baseRelatedComplaint =
+          selectedNotification?.relatedComplaintId &&
+          typeof selectedNotification.relatedComplaintId === 'object'
+            ? selectedNotification.relatedComplaintId
+            : { _id: relatedComplaintId };
+
+        setComplaints((prev) =>
+          prev.map((complaint) =>
+            complaint._id === String(relatedComplaintId) || complaint._id === relatedComplaintId
+              ? { ...complaint, status: updatedStatus }
+              : complaint
+          )
+        );
+
+        setNotifications((prev) =>
+          prev.map((notification) =>
+            notification._id === selectedNotification._id
+              ? {
+                  ...notification,
+                  relatedComplaintId: {
+                    ...(notification.relatedComplaintId && typeof notification.relatedComplaintId === 'object'
+                      ? notification.relatedComplaintId
+                      : { _id: relatedComplaintId }),
+                    status: updatedStatus,
+                  },
+                }
+              : notification
+          )
+        );
+
+        setSelectedNotification((prev) => ({
+          ...prev,
+          relatedComplaintId: {
+            ...baseRelatedComplaint,
+            status: updatedStatus,
+          },
+        }));
+
+        setSelectedNotificationStatus(updatedStatus);
+        setNotificationStatusFeedback('Status updated successfully.');
+      }
+    } catch (err) {
+      console.error('Error updating complaint status from notification:', err);
+      const message = err?.response?.data?.message || err?.message || 'Failed to update status';
+      setNotificationStatusFeedback(message);
+    } finally {
+      setUpdatingNotificationStatus(false);
     }
   };
 
@@ -565,14 +656,14 @@ const AdminDashboard = () => {
               notifications.map((notification) => (
                 <div
                   key={notification._id}
-                  onClick={() => !notification.isRead && handleMarkAsRead(notification._id)}
+                  onClick={() => handleNotificationClick(notification)}
                   style={{
                     borderRadius: '10px',
                     border: notification.isRead ? '1px solid #eceff4' : '2px solid #90caf9',
                     background: notification.isRead ? '#fafbfc' : '#eaf4ff',
                     padding: '0.8rem 0.9rem',
                     marginBottom: '0.6rem',
-                    cursor: notification.isRead ? 'default' : 'pointer'
+                    cursor: 'pointer'
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.7rem' }}>
@@ -602,6 +693,177 @@ const AdminDashboard = () => {
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {showNotificationDetailsModal && selectedNotification && (
+        <div
+          onClick={() => setShowNotificationDetailsModal(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(16, 24, 40, 0.5)',
+            zIndex: 1300,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '560px',
+              background: 'white',
+              borderRadius: '14px',
+              boxShadow: '0 22px 45px rgba(0,0,0,0.25)',
+              border: '1px solid #e8edf3'
+            }}
+          >
+            <div style={{
+              padding: '1rem 1.2rem',
+              borderBottom: '1px solid #edf2f7',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}>
+              <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#1e3c72' }}>
+                Notification Details
+              </div>
+              <button
+                onClick={() => setShowNotificationDetailsModal(false)}
+                style={{
+                  border: 'none',
+                  background: '#eef2f7',
+                  color: '#334155',
+                  borderRadius: '6px',
+                  padding: '0.35rem 0.6rem',
+                  cursor: 'pointer',
+                  fontWeight: 700
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1rem 1.2rem 1.2rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.7rem' }}>
+                <span>{getNotificationIcon(selectedNotification.type)}</span>
+                <div style={{ fontSize: '1.03rem', fontWeight: 700, color: '#1f2937' }}>
+                  {selectedNotification.title}
+                </div>
+                <span style={{
+                  marginLeft: 'auto',
+                  padding: '0.2rem 0.55rem',
+                  borderRadius: '999px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  background: selectedNotification.isRead ? '#e8f5e9' : '#e3f2fd',
+                  color: selectedNotification.isRead ? '#1b5e20' : '#0d47a1'
+                }}>
+                  {selectedNotification.isRead ? 'Read' : 'Unread'}
+                </span>
+              </div>
+
+              <div style={{
+                background: '#f8fafc',
+                border: '1px solid #e6ecf2',
+                borderRadius: '10px',
+                padding: '0.85rem 0.9rem',
+                color: '#334155',
+                lineHeight: 1.5,
+                marginBottom: '0.9rem'
+              }}>
+                {selectedNotification.message}
+              </div>
+
+              <div style={{ display: 'grid', gap: '0.45rem', fontSize: '0.85rem', color: '#526174' }}>
+                <div>
+                  <strong style={{ color: '#1f2937' }}>Type:</strong> {selectedNotification.type}
+                </div>
+                <div>
+                  <strong style={{ color: '#1f2937' }}>Created:</strong> {formatDateTime(selectedNotification.createdAt)}
+                </div>
+                {selectedNotification.readAt && (
+                  <div>
+                    <strong style={{ color: '#1f2937' }}>Read At:</strong> {formatDateTime(selectedNotification.readAt)}
+                  </div>
+                )}
+                {selectedNotification.actionType && (
+                  <div>
+                    <strong style={{ color: '#1f2937' }}>Action:</strong> {selectedNotification.actionType}
+                  </div>
+                )}
+                {selectedNotification.relatedComplaintId && (
+                  <div>
+                    <strong style={{ color: '#1f2937' }}>Related Complaint:</strong> {selectedNotification.relatedComplaintId?.title || 'Complaint linked'}
+                    {selectedNotification.relatedComplaintId?.status ? ` (${selectedNotification.relatedComplaintId.status})` : ''}
+                  </div>
+                )}
+                {selectedNotification.relatedUserId && (
+                  <div>
+                    <strong style={{ color: '#1f2937' }}>Related User:</strong> {selectedNotification.relatedUserId?.name || 'User linked'}
+                    {selectedNotification.relatedUserId?.email ? ` (${selectedNotification.relatedUserId.email})` : ''}
+                  </div>
+                )}
+              </div>
+
+              {selectedNotification.relatedComplaintId && (
+                <div style={{ marginTop: '1rem', paddingTop: '0.9rem', borderTop: '1px solid #edf2f7' }}>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.55rem' }}>
+                    Change Complaint Status
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      value={selectedNotificationStatus}
+                      onChange={(e) => setSelectedNotificationStatus(e.target.value)}
+                      disabled={updatingNotificationStatus}
+                      style={{
+                        border: '1px solid #cfd8e3',
+                        borderRadius: '8px',
+                        padding: '0.5rem 0.65rem',
+                        minWidth: '190px',
+                        fontSize: '0.88rem',
+                        color: '#1f2937',
+                        background: '#fff'
+                      }}
+                    >
+                      <option value="Open">Opened</option>
+                      <option value="In Progress">In-progress</option>
+                      <option value="Rejected">Rejected</option>
+                      <option value="Closed">Closed</option>
+                    </select>
+                    <button
+                      onClick={handleNotificationStatusUpdate}
+                      disabled={updatingNotificationStatus || !selectedNotificationStatus}
+                      style={{
+                        border: 'none',
+                        background: updatingNotificationStatus ? '#93c5fd' : '#1d4ed8',
+                        color: 'white',
+                        borderRadius: '8px',
+                        padding: '0.5rem 0.9rem',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        cursor: updatingNotificationStatus ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      {updatingNotificationStatus ? 'Updating...' : 'Update Status'}
+                    </button>
+                  </div>
+                  {notificationStatusFeedback && (
+                    <div style={{
+                      marginTop: '0.55rem',
+                      fontSize: '0.8rem',
+                      color: notificationStatusFeedback.toLowerCase().includes('success') ? '#166534' : '#b91c1c'
+                    }}>
+                      {notificationStatusFeedback}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
